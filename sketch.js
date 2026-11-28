@@ -40,6 +40,7 @@ const towers = [
 const desertRadius = 25;
 const pixelCell = 5;
 const selectorCell = 7;
+const forestMaxRadius = 25;
 let biomeImages = [];
 let shoreWaterPoints = [];
 let tangImage;
@@ -334,17 +335,19 @@ function scatterDesertPixels(screenX, screenY) {
             clearCell(pixels, editedTower.width, x, y, cellWidth, cellHeight);
             const angle = Math.atan2(dy, dx);
             const speed = random(0.7, 2.8);
-            desertPixels.push({
-                fragment,
-                x: layout.x + x * layout.scale,
-                y: layout.y + y * layout.scale,
-                width: cellWidth * layout.scale,
-                height: cellHeight * layout.scale,
-                vx: Math.cos(angle) * speed + random(-0.4, 0.4),
-                vy: Math.sin(angle) * speed + random(-0.4, 0.4),
-                age: 0,
-                attached: false
-            });
+            for (let copy = 0; copy < 2; copy++) {
+                desertPixels.push({
+                    fragment,
+                    x: layout.x + x * layout.scale + random(-1, 1),
+                    y: layout.y + y * layout.scale + random(-1, 1),
+                    width: cellWidth * layout.scale,
+                    height: cellHeight * layout.scale,
+                    vx: Math.cos(angle) * speed + random(-0.4, 0.4),
+                    vy: Math.sin(angle) * speed + random(-0.4, 0.4),
+                    age: 0,
+                    attached: false
+                });
+            }
         }
     }
     editedTower.updatePixels();
@@ -368,9 +371,8 @@ function drawDesert(dt) {
                 if (target && hasOpaquePixel(editedTower, target.x, target.y)) {
                     pixel.attached = true;
                 }
-                if (pixel.x > layout.x + layout.width) {
-                    desertPixels.splice(i, 1);
-                    continue;
+                if (pixel.x > width) {
+                    pixel.x = -pixel.width;
                 }
             }
         }
@@ -390,18 +392,22 @@ function launchMountainRock(targetX, targetY) {
         startY,
         targetX,
         targetY,
+        fromRight,
         radius,
         elapsed: 0,
         duration: random(650, 1250),
         arc: random(height * 0.08, height * 0.2),
         falling: false,
+        absorbing: false,
         velocityY: 0,
         sprite: pixelCircleSprite(radius, [112, 112, 112, 255], 6)
     });
 }
 
 function drawMountains(dt) {
-    for (const rock of mountainRocks) {
+    const target = mountainAbsorbTarget();
+    for (let i = mountainRocks.length - 1; i >= 0; i--) {
+        const rock = mountainRocks[i];
         if (!rock.falling) {
             rock.elapsed += dt;
             const progress = Math.min(rock.elapsed / rock.duration, 1);
@@ -409,23 +415,65 @@ function drawMountains(dt) {
             rock.y = lerp(rock.startY, rock.targetY, progress) -
                 Math.sin(progress * Math.PI) * rock.arc;
             if (progress === 1) {
-                pushTowerPixels(rock.targetX, rock.targetY, rock.radius);
+                pushTowerPixels(rock.targetX, rock.targetY, rock.radius, rock.fromRight);
                 rock.falling = true;
                 rock.velocityY = 1.5;
             }
-        } else if (rock.y < height - rock.radius) {
-            rock.velocityY += 0.3 * dt / 16;
-            rock.y = Math.min(height - rock.radius, rock.y + rock.velocityY * dt / 16);
+        } else if (!rock.absorbing) {
+            if (rock.y < height - rock.radius) {
+                rock.velocityY += 0.3 * dt / 16;
+                rock.y = Math.min(height - rock.radius, rock.y + rock.velocityY * dt / 16);
+            } else {
+                rock.y = height - rock.radius;
+                rock.absorbing = true;
+                rock.absorbElapsed = 0;
+                rock.absorbDuration = 1500;
+                rock.absorbStartX = rock.x;
+                rock.absorbStartY = rock.y;
+                rock.rotation = 0;
+            }
         }
-        image(
-            rock.sprite,
-            rock.x - rock.sprite.width / 2,
-            rock.y - rock.sprite.height / 2
-        );
+
+        if (rock.absorbing) {
+            rock.absorbElapsed += dt;
+            const progress = Math.min(rock.absorbElapsed / rock.absorbDuration, 1);
+            const shrink = (Math.pow(2, 10 * progress) - 1) / 1023;
+            rock.x = lerp(rock.absorbStartX, target.x, progress);
+            rock.y = lerp(rock.absorbStartY, target.y, progress);
+            rock.rotation = progress * TWO_PI * 2;
+            if (progress === 1) {
+                rock.sprite.remove();
+                mountainRocks.splice(i, 1);
+                continue;
+            }
+            const radius = rock.radius * (1 - shrink);
+            push();
+            translate(rock.x, rock.y);
+            rotate(rock.rotation);
+            image(rock.sprite, -radius, -radius, radius * 2, radius * 2);
+            pop();
+        } else {
+            image(
+                rock.sprite,
+                rock.x - rock.sprite.width / 2,
+                rock.y - rock.sprite.height / 2
+            );
+        }
     }
 }
 
-function pushTowerPixels(screenX, screenY, radius) {
+function mountainAbsorbTarget() {
+    const img = biomeImages[biomeIndex];
+    const scale = Math.max(width / img.width, height / img.height);
+    const sourceLeft = (img.width - width / scale) / 2;
+    const sourceTop = (img.height - height / scale) / 2;
+    return {
+        x: (img.width * 0.5 - sourceLeft) * scale,
+        y: (img.height * 0.82 - sourceTop) * scale
+    };
+}
+
+function pushTowerPixels(screenX, screenY, radius, fromRight) {
     const layout = towerLayout();
     const center = towerPointAt(screenX, screenY);
     const radiusSource = radius / layout.scale;
@@ -437,7 +485,6 @@ function pushTowerPixels(screenX, screenY, radius) {
     const source = editedTower.pixels.slice();
     const pixels = editedTower.pixels;
     const moves = [];
-    const towerCenterX = editedTower.width / 2;
     const towerCenterY = editedTower.height / 2;
 
     for (let y = minY; y < maxY; y += cell) {
@@ -454,12 +501,12 @@ function pushTowerPixels(screenX, screenY, radius) {
                 continue;
             }
 
-            const inwardX = towerCenterX - cx;
             const inwardY = towerCenterY - cy;
-            const inwardLength = Math.sqrt(inwardX * inwardX + inwardY * inwardY) || 1;
+            const inwardLength = Math.sqrt(inwardY * inwardY) || 1;
             const strength = radiusSource * 0.45 * (1 - distance / radiusSource);
-            const moveX = Math.round((x + inwardX / inwardLength * strength) / cell) * cell;
-            const moveY = Math.round((y + inwardY / inwardLength * strength) / cell) * cell;
+            const horizontalDirection = fromRight ? -1 : 1;
+            const moveX = Math.round((x + horizontalDirection * strength) / cell) * cell;
+            const moveY = Math.round((y + inwardY / inwardLength * strength * 0.4) / cell) * cell;
             moves.push({ x, y, width: cellWidth, height: cellHeight, moveX, moveY });
         }
     }
@@ -506,20 +553,20 @@ function findShoreWaterPoints() {
     img.loadPixels();
     const points = [];
     const step = Math.max(2, Math.floor(Math.min(img.width, img.height) / 100));
-    for (let y = Math.floor(img.height * 0.5); y < img.height * 0.92; y += step) {
-        for (let x = 0; x < img.width * 0.68; x += step) {
+    for (let y = Math.floor(img.height * 0.5); y < img.height; y += step) {
+        for (let x = 0; x < img.width; x += step) {
             const offset = (y * img.width + x) * 4;
             const red = img.pixels[offset];
             const green = img.pixels[offset + 1];
             const blue = img.pixels[offset + 2];
             const brightness = (red + green + blue) / 3;
             const saturation = Math.max(red, green, blue) - Math.min(red, green, blue);
-            if (brightness > 155 && saturation < 90 && blue >= red * 0.85) {
-                points.push({ x, y, brightness });
+            if (brightness > 120 && saturation < 30) {
+                points.push({ x, y });
             }
         }
     }
-    return points.sort((a, b) => b.brightness - a.brightness);
+    return points;
 }
 
 function randomShoreWaterPoint() {
@@ -527,28 +574,33 @@ function randomShoreWaterPoint() {
     const scale = Math.max(width / img.width, height / img.height);
     const sourceLeft = (img.width - width / scale) / 2;
     const sourceTop = (img.height - height / scale) / 2;
-    const candidates = [];
-    for (const point of shoreWaterPoints) {
-        if (point.x >= sourceLeft &&
-            point.x <= sourceLeft + width / scale &&
-            point.y >= sourceTop &&
-            point.y <= sourceTop + height / scale) {
-            candidates.push(point);
-            if (candidates.length === 100) {
-                break;
-            }
+    const sourceRight = sourceLeft + width / scale;
+    const sourceBottom = sourceTop + height / scale;
+    if (shoreWaterPoints.length === 0) {
+        return { x: width * 0.35, y: height * 0.75 };
+    }
+    for (let attempt = 0; attempt < 30; attempt++) {
+        const point = random(shoreWaterPoints);
+        if (point.x >= sourceLeft && point.x <= sourceRight &&
+            point.y >= sourceTop && point.y <= sourceBottom) {
+            return {
+                x: (point.x - sourceLeft) * scale,
+                y: (point.y - sourceTop) * scale
+            };
         }
     }
-    if (candidates.length === 0) {
-        return {
-            x: width * 0.35,
-            y: height * 0.75
-        };
+    for (const point of shoreWaterPoints) {
+        if (point.x >= sourceLeft && point.x <= sourceRight &&
+            point.y >= sourceTop && point.y <= sourceBottom) {
+            return {
+                x: (point.x - sourceLeft) * scale,
+                y: (point.y - sourceTop) * scale
+            };
+        }
     }
-    const point = random(candidates);
     return {
-        x: (point.x - sourceLeft) * scale,
-        y: (point.y - sourceTop) * scale
+        x: width * 0.35,
+        y: height * 0.75
     };
 }
 
@@ -578,7 +630,7 @@ function drawWetForest(dt) {
     for (const circle of forestCircles) {
         circle.age = Math.min(30000, circle.age + dt);
         const progress = circle.age / 30000;
-        const radius = 10 + 40 * progress;
+        const radius = 10 + (forestMaxRadius - 10) * progress;
         const shade = circle.age >= 30000 ? circle.targetColor : [112, 74, 39, 255];
         const rasterRadius = Math.round(radius / 2) * 2;
         if (rasterRadius !== circle.spriteSize || !circle.sprite) {
@@ -598,8 +650,8 @@ function drawWetForest(dt) {
             circle.spawned = true;
             const angle = random(TWO_PI);
             newCircles.push({
-                x: circle.x + Math.cos(angle) * 50,
-                y: circle.y + Math.sin(angle) * 50,
+                x: circle.x + Math.cos(angle) * forestMaxRadius,
+                y: circle.y + Math.sin(angle) * forestMaxRadius,
                 age: 0,
                 targetColor: circle.targetColor,
                 spawned: false,
