@@ -81,6 +81,7 @@ function draw() {
     }
 
     drawSelectors();
+    drawLabels();
 }
 
 function windowResized() {
@@ -137,7 +138,6 @@ function drawBackground() {
 }
 
 function drawSelectors() {
-    noStroke();
     drawPixelArrow(34, height / 2, -1);
     drawPixelArrow(82, height / 2, 1);
     drawPixelArrow(width - 82, height / 2, -1);
@@ -146,16 +146,64 @@ function drawSelectors() {
 
 function drawPixelArrow(cx, cy, direction) {
     const cell = selectorCell;
-    const half = 2;
+    const outline = direction < 0
+        ? [[1.5, -2.5], [2.5, -2.5], [2.5, 2.5], [1.5, 2.5], [1.5, 1.5],
+            [0.5, 1.5], [0.5, 0.5], [-0.5, 0.5], [-0.5, -0.5], [0.5, -0.5],
+            [0.5, -1.5], [1.5, -1.5]]
+        : [[-1.5, -2.5], [-2.5, -2.5], [-2.5, 2.5], [-1.5, 2.5], [-1.5, 1.5],
+            [-0.5, 1.5], [-0.5, 0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, -0.5],
+            [-0.5, -1.5], [-1.5, -1.5]];
+
     fill(34, 34, 32, 220);
-    for (let row = -half; row <= half; row++) {
-        const extent = half - Math.abs(row);
-        const start = direction < 0 ? half - extent : 0;
-        const end = direction < 0 ? half : extent;
-        for (let column = start; column <= end; column++) {
-            rect(cx + (column - half) * cell, cy + row * cell, cell, cell);
-        }
-    }
+    stroke(255);
+    strokeWeight(2);
+    beginShape();
+    outline.forEach(([x, y]) => vertex(cx + x * cell, cy + y * cell));
+    endShape(CLOSE);
+}
+
+function drawLabels() {
+    textFont("Windypix Regular");
+    textStyle(NORMAL);
+    fill(34, 34, 32);
+    stroke(255);
+    textAlign(RIGHT, TOP);
+    textSize(36);
+    strokeWeight(3);
+    const titleX = width - 15 - textWidth("Pylomania");
+    textAlign(LEFT, TOP);
+    text("P", titleX + 2, 15);
+    text("ylomania", titleX + textWidth("Py") - textWidth("y"), 15);
+
+    push();
+    textAlign(RIGHT, TOP);
+    textSize(14);
+    noStroke();
+    fill(34, 34, 32);
+    text("Click  on  the pylons!", width - 15, 55);
+    pop();
+
+    textAlign(CENTER, TOP);
+    textSize(18);
+    strokeWeight(2);
+    const labelY = height / 2 + selectorCell * 2.5 + 9;
+    const hoverPhase = (millis() % 3200) / 3200;
+    const descending = hoverPhase < 0.5;
+    const progress = descending ? hoverPhase * 2 : (hoverPhase - 0.5) * 2;
+    const startExponent = descending ? 1.5 : 3;
+    const endExponent = descending ? 3 : 1.5;
+    const easedProgress =
+        Math.pow(progress, startExponent) /
+        (Math.pow(progress, startExponent) + Math.pow(1 - progress, endExponent));
+    const hoverOffset = descending
+        ? -15 + 15 * easedProgress
+        : -15 * easedProgress;
+    const animatedLabelY = labelY + hoverOffset;
+    text("Biome", 58, animatedLabelY);
+    const pylonX = width - 58 - textWidth("Pylon") / 2;
+    textAlign(LEFT, TOP);
+    text("P", pylonX + 2, animatedLabelY);
+    text("ylon", pylonX + textWidth("Py") - textWidth("y"), animatedLabelY);
 }
 
 function selectorAt(x, y) {
