@@ -1,8 +1,12 @@
 # pylomania
 
-## Getting Started
+Welcome to Pylomania! Click the Pylon to warp it according to its biome. Cycle through 4 biomes and 29 pictures taken from the wikipedia page for "transmission tower", with the backgrounds removed with a very simple coding project I accidentally lost. Whoooopsie! 
 
-Open `index.html` through a local server. Use the pixel triangles at the left to cycle biomes and at the right to cycle tower cutouts. Click opaque tower pixels to trigger the selected biome's effect.
+My goal is to change the way the user may approach the transmission tower, which in my head is a beautiful, friendly, and very necessary structure. I do this by applying organic patterns to the rigidity of the transmission tower, appealing to childhood wonder with pixelated textures and silly effects. 
+
+This project uses computer vision to detect pixels that effects can be applied to. The effects have clear rules with some randomized variables, resulting in emergent systems, albeit slightly limited ones. 
+
+Below is all AI, I thought it could be useful to keep. I'm not good with the technical stuff yet.
 
 ## Running Locally
 
