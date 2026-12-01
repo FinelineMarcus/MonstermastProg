@@ -40,10 +40,14 @@ const towers = [
 const desertRadius = 25;
 const pixelCell = 5;
 const selectorCell = 7;
-const forestMaxRadius = 25;
+const forestMinRadius = 2;
+const forestCircleLimit = 31;
+const forestGrowthDuration = 5000;
+const forestGrayValues = [50, 80, 110, 140, 170, 200];
 let biomeImages = [];
 let shoreWaterPoints = [];
 let tangImage;
+let grayscaleTangImage;
 let towerImage;
 let editedTower;
 let biomeIndex = 0;
@@ -65,6 +69,7 @@ async function setup() {
     ]);
     biomeImages = loadedBiomes;
     tangImage = loadedTang;
+    grayscaleTangImage = makeGrayscaleImage(tangImage);
     towerImage = loadedTower;
     shoreWaterPoints = findShoreWaterPoints();
     prepareTower();
@@ -111,7 +116,7 @@ function mousePressed() {
     } else if (biomeIndex === 2) {
         growShorePillar(mouseX, mouseY);
     } else {
-        startForestCircle(mouseX, mouseY, pixelColor(towerImage, point.x, point.y));
+        startForestCircle(mouseX, mouseY);
     }
     return false;
 }
@@ -326,16 +331,6 @@ function clearCell(pixels, imageWidth, x, y, cellWidth, cellHeight) {
             pixels[offset + 3] = 0;
         }
     }
-}
-
-function pixelColor(img, x, y) {
-    const offset = (Math.floor(y) * img.width + Math.floor(x)) * 4;
-    return [
-        img.pixels[offset],
-        img.pixels[offset + 1],
-        img.pixels[offset + 2],
-        img.pixels[offset + 3]
-    ];
 }
 
 function copyImageRegion(img, x, y, regionWidth, regionHeight) {
@@ -591,6 +586,7 @@ function growShorePillar(targetX, targetY) {
         targetX,
         targetY,
         progress: 0,
+        grayscaleProgress: 0,
         duration: random(350, 650),
         width: random(16, 30)
     });
@@ -655,8 +651,15 @@ function randomShoreWaterPoint() {
 function drawShore(dt) {
     for (const pillar of shorePillars) {
         pillar.progress = Math.min(1, pillar.progress + dt / pillar.duration);
+        if (pillar.progress >= 1) {
+            pillar.grayscaleProgress = Math.min(1, pillar.grayscaleProgress + dt / 4000);
+        }
         const length = dist(pillar.baseX, pillar.baseY, pillar.targetX, pillar.targetY) *
             (1 - Math.pow(1 - pillar.progress, 3));
+        const grayscaleProgress = (
+            Math.exp(5 * pillar.grayscaleProgress) - 1
+        ) / (Math.exp(5) - 1);
+        const grayscaleLength = length * grayscaleProgress;
         const angle = Math.atan2(
             pillar.targetY - pillar.baseY,
             pillar.targetX - pillar.baseX
@@ -665,28 +668,55 @@ function drawShore(dt) {
         translate(pillar.baseX, pillar.baseY);
         rotate(angle);
         image(tangImage, -pillar.width / 2, -length, pillar.width, length);
+        if (grayscaleLength > 0) {
+            drawingContext.save();
+            drawingContext.beginPath();
+            drawingContext.rect(-pillar.width / 2, -length, pillar.width, grayscaleLength);
+            drawingContext.clip();
+            image(grayscaleTangImage, -pillar.width / 2, -length, pillar.width, length);
+            drawingContext.restore();
+        }
         pop();
     }
 }
 
-function startForestCircle(x, y, targetColor) {
-    forestCircles.push({ x, y, age: 0, targetColor, spawned: false, sprite: null, spriteSize: 0 });
+function randomForestGray() {
+    const shade = random(forestGrayValues);
+    return [shade, shade, shade, 255];
+}
+
+function startForestCircle(x, y) {
+    const group = { count: 1 };
+    forestCircles.push({
+        x,
+        y,
+        age: 0,
+        maxRadius: random(7, 12),
+        group,
+        targetColor: randomForestGray(),
+        spawned: false,
+        sprite: null,
+        spriteSize: 0
+    });
 }
 
 function drawWetForest(dt) {
     const newCircles = [];
     for (const circle of forestCircles) {
-        circle.age = Math.min(30000, circle.age + dt);
-        const progress = circle.age / 30000;
-        const radius = 10 + (forestMaxRadius - 10) * progress;
-        const shade = circle.age >= 30000 ? circle.targetColor : [112, 74, 39, 255];
-        const rasterRadius = Math.round(radius / 2) * 2;
-        if (rasterRadius !== circle.spriteSize || !circle.sprite) {
+        circle.age = Math.min(forestGrowthDuration, circle.age + dt);
+        const linearProgress = circle.age / forestGrowthDuration;
+        const progress = (Math.exp(4 * linearProgress) - 1) / (Math.exp(4) - 1);
+        const radius = forestMinRadius + (circle.maxRadius - forestMinRadius) * progress;
+        const shade = circle.age >= forestGrowthDuration ? circle.targetColor : [112, 74, 39, 255];
+        const rasterRadius = Math.round(radius);
+        const shadeKey = shade.join(",");
+        if (rasterRadius !== circle.spriteSize || shadeKey !== circle.spriteShade || !circle.sprite) {
             if (circle.sprite) {
                 circle.sprite.remove();
             }
-            circle.sprite = pixelCircleSprite(rasterRadius, shade, 5);
+            circle.sprite = pixelCircleSprite(rasterRadius, shade, 3);
             circle.spriteSize = rasterRadius;
+            circle.spriteShade = shadeKey;
         }
         image(
             circle.sprite,
@@ -694,21 +724,55 @@ function drawWetForest(dt) {
             circle.y - circle.sprite.height / 2
         );
 
-        if (circle.age >= 30000 && !circle.spawned) {
+        if (circle.age >= forestGrowthDuration && !circle.spawned) {
             circle.spawned = true;
-            const angle = random(TWO_PI);
-            newCircles.push({
-                x: circle.x + Math.cos(angle) * forestMaxRadius,
-                y: circle.y + Math.sin(angle) * forestMaxRadius,
-                age: 0,
-                targetColor: circle.targetColor,
-                spawned: false,
-                sprite: null,
-                spriteSize: 0
-            });
+            if (circle.group.count + 2 <= forestCircleLimit) {
+                circle.group.count += 2;
+                for (let i = 0; i < 2; i++) {
+                    let awayAngle = random(TWO_PI);
+                    let closestDistance = Infinity;
+                    for (const other of forestCircles.concat(newCircles)) {
+                        if (other === circle) {
+                            continue;
+                        }
+                        const distance = dist(circle.x, circle.y, other.x, other.y);
+                        if (distance < closestDistance) {
+                            closestDistance = distance;
+                            awayAngle = Math.atan2(circle.y - other.y, circle.x - other.x);
+                        }
+                    }
+                    const angle = awayAngle + random(-HALF_PI, HALF_PI);
+                    newCircles.push({
+                        x: circle.x + Math.cos(angle) * circle.maxRadius,
+                        y: circle.y + Math.sin(angle) * circle.maxRadius,
+                        age: 0,
+                        maxRadius: random(7, 12),
+                        group: circle.group,
+                        targetColor: randomForestGray(),
+                        spawned: false,
+                        sprite: null,
+                        spriteSize: 0
+                    });
+                }
+            }
         }
     }
     forestCircles.push(...newCircles);
+}
+
+function makeGrayscaleImage(img) {
+    img.loadPixels();
+    const grayscale = createImage(img.width, img.height);
+    grayscale.loadPixels();
+    for (let i = 0; i < img.pixels.length; i += 4) {
+        const shade = (img.pixels[i] + img.pixels[i + 1] + img.pixels[i + 2]) / 3;
+        grayscale.pixels[i] = shade;
+        grayscale.pixels[i + 1] = shade;
+        grayscale.pixels[i + 2] = shade;
+        grayscale.pixels[i + 3] = img.pixels[i + 3];
+    }
+    grayscale.updatePixels();
+    return grayscale;
 }
 
 function pixelCircleSprite(radius, shade, cell) {
